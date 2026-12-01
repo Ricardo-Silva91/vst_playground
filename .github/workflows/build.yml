@@ -18,6 +18,7 @@ on:
           - choir_box
           - lizard_suite
           - lizard_tape
+          - lizard_stutter
       platforms:
         description: 'Platforms to build'
         required: true

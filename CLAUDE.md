@@ -95,7 +95,7 @@ vst_playground/
 └── .github/workflows/build.yml
 ```
 
-Current plugins: `reverse_reverb`, `pitch_wobble`, `through_the_wall`, `drum_smash`, `break_scientist`, `choir_box`, `lizard_suite`, `lizard_tape`.
+Current plugins: `reverse_reverb`, `pitch_wobble`, `through_the_wall`, `drum_smash`, `break_scientist`, `choir_box`, `lizard_suite`, `lizard_tape`, `lizard_stutter`.
 
 ### Triggering a build
 
