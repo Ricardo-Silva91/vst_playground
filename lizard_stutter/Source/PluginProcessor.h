@@ -22,10 +22,26 @@ public:
     bool isMidiEffect() const override { return false; }
     double getTailLengthSeconds() const override { return 0.0; }
 
-    int getNumPrograms() override { return 1; }
-    int getCurrentProgram() override { return 0; }
-    void setCurrentProgram (int) override {}
-    const juce::String getProgramName (int) override { return {}; }
+    struct Preset
+    {
+        const char* name;
+        int   pattern;    // 0 Off, 1 Stutter, 2 Half Speed, 3 Tape Stop, 4 Reverse, 5 Gate
+        int   length;     // 0 1/16, 1 1/8, 2 1/4, 3 1/2, 4 1 bar
+        int   division;   // 0 1/4, 1 1/8, 2 1/16, 3 1/32, 4 1/64
+        float speed;      // 0.25-0.95
+        float curve;      // 0.3-3
+        float duty;       // 0.05-0.95
+        float smoothMs;   // 0-20
+        float mix;        // 0-1
+    };
+
+    static constexpr int NUM_PRESETS = 16;
+    static const std::array<Preset, NUM_PRESETS> presets;
+
+    int  getNumPrograms()                             override { return NUM_PRESETS; }
+    int  getCurrentProgram()                          override { return currentPreset; }
+    void setCurrentProgram (int index)                override;
+    const juce::String getProgramName (int index)     override;
     void changeProgramName (int, const juce::String&) override {}
 
     void getStateInformation (juce::MemoryBlock& destData) override;
@@ -39,6 +55,7 @@ private:
     void render (juce::AudioBuffer<float>& buffer, int start, int num);
 
     lizard::StutterEngine engine;
+    int currentPreset = 0;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (LizardStutterAudioProcessor)
 };

@@ -1,6 +1,7 @@
 #include <catch2/catch_all.hpp>
 #include "PluginProcessor.h"
 #include "TestHelpers.h"
+#include <set>
 
 static const char* const kParamIDs[] = { "pattern", "length", "division", "speed",
                                          "curve", "duty", "smooth", "mix" };
@@ -131,6 +132,90 @@ TEST_CASE("LizardStutter - audio processing", "[lizard_stutter]")
     }
 }
 
+// ── Preset tests ──────────────────────────────────────────────────────────────
+
+TEST_CASE("LizardStutter - presets", "[lizard_stutter]")
+{
+    using Proc = LizardStutterAudioProcessor;
+
+    SECTION("program list matches the preset table, names are unique")
+    {
+        Proc proc;
+        REQUIRE(proc.getNumPrograms() == Proc::NUM_PRESETS);
+        std::set<juce::String> names;
+        for (int i = 0; i < Proc::NUM_PRESETS; ++i)
+        {
+            REQUIRE(proc.getProgramName(i).isNotEmpty());
+            names.insert(proc.getProgramName(i));
+        }
+        REQUIRE((int) names.size() == Proc::NUM_PRESETS);
+        REQUIRE(proc.getProgramName(Proc::NUM_PRESETS).isEmpty());
+    }
+
+    SECTION("preset 0 is the default state")
+    {
+        Proc proc;
+        const auto& p = Proc::presets[0];
+        REQUIRE(getParam(proc.apvts, "pattern")  == Catch::Approx((float) p.pattern));
+        REQUIRE(getParam(proc.apvts, "length")   == Catch::Approx((float) p.length));
+        REQUIRE(getParam(proc.apvts, "division") == Catch::Approx((float) p.division));
+        REQUIRE(getParam(proc.apvts, "smooth")   == Catch::Approx(p.smoothMs).margin(0.01f));
+        REQUIRE(getParam(proc.apvts, "mix")      == Catch::Approx(p.mix));
+    }
+
+    SECTION("every preset applies its values exactly and stays within range")
+    {
+        for (int i = 0; i < Proc::NUM_PRESETS; ++i)
+        {
+            Proc proc;
+            proc.setCurrentProgram(i);
+            const auto& p = Proc::presets[(size_t) i];
+            INFO("preset " << p.name);
+            REQUIRE(proc.getCurrentProgram() == i);
+            REQUIRE(getParam(proc.apvts, "pattern")  == Catch::Approx((float) p.pattern));
+            REQUIRE(getParam(proc.apvts, "length")   == Catch::Approx((float) p.length));
+            REQUIRE(getParam(proc.apvts, "division") == Catch::Approx((float) p.division));
+            REQUIRE(getParam(proc.apvts, "speed")    == Catch::Approx(p.speed).margin(0.001f));
+            REQUIRE(getParam(proc.apvts, "curve")    == Catch::Approx(p.curve).margin(0.001f));
+            REQUIRE(getParam(proc.apvts, "duty")     == Catch::Approx(p.duty).margin(0.001f));
+            REQUIRE(getParam(proc.apvts, "smooth")   == Catch::Approx(p.smoothMs).margin(0.01f));
+            REQUIRE(getParam(proc.apvts, "mix")      == Catch::Approx(p.mix).margin(0.001f));
+        }
+    }
+
+    SECTION("every preset produces finite, bounded, non-silent output")
+    {
+        for (int i = 0; i < Proc::NUM_PRESETS; ++i)
+        {
+            Proc proc;
+            juce::MidiBuffer midi;
+            proc.setCurrentProgram(i);
+            proc.prepareToPlay(48000.0, 512);
+            INFO("preset " << Proc::presets[(size_t) i].name);
+            float peak = 0.f;
+            for (int n = 0; n < 200; ++n)
+            {
+                juce::AudioBuffer<float> buf(2, 512);
+                fillWithSine(buf, 220.f, 48000.0, 0.9f);
+                proc.processBlock(buf, midi);
+                REQUIRE(allFinite(buf));
+                REQUIRE(allBounded(buf, 1.f));
+                peak = std::max(peak, buf.getMagnitude(0, 512));
+            }
+            REQUIRE(peak > 0.1f);
+        }
+    }
+
+    SECTION("out-of-range program index is ignored")
+    {
+        Proc proc;
+        proc.setCurrentProgram(3);
+        proc.setCurrentProgram(Proc::NUM_PRESETS);
+        proc.setCurrentProgram(-1);
+        REQUIRE(proc.getCurrentProgram() == 3);
+    }
+}
+
 // ── State management tests ────────────────────────────────────────────────────
 
 TEST_CASE("LizardStutter - state management", "[lizard_stutter]")
@@ -157,6 +242,18 @@ TEST_CASE("LizardStutter - state management", "[lizard_stutter]")
             REQUIRE(getParam(restored.apvts, id) == Catch::Approx(getParam(proc.apvts, id)).margin(0.001f));
         }
         REQUIRE(getParam(restored.apvts, "pattern") == Catch::Approx(3.f));
+    }
+
+    SECTION("the selected preset survives a save and reload")
+    {
+        LizardStutterAudioProcessor proc;
+        proc.setCurrentProgram(9);
+        juce::MemoryBlock stateData;
+        proc.getStateInformation(stateData);
+        LizardStutterAudioProcessor restored;
+        restored.setStateInformation(stateData.getData(), (int)stateData.getSize());
+        REQUIRE(restored.getCurrentProgram() == 9);
+        REQUIRE(getParam(restored.apvts, "pattern") == Catch::Approx((float) LizardStutterAudioProcessor::presets[9].pattern));
     }
 
     SECTION("foreign state is ignored")

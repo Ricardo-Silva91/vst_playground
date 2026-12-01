@@ -25,6 +25,8 @@ private:
     void addKnob (Knob& k, const juce::String& paramID, const juce::String& text);
     void addChoice (Choice& c, const juce::String& paramID, const juce::String& text);
     LizardStutterAudioProcessor& processor;
+    juce::ComboBox presetBox;
+    juce::Label    presetLabel;
     Choice pattern, length, division;
     Knob speed, curve, duty, smooth, mix;
     std::array<Choice*, 3> choices { &pattern, &length, &division };

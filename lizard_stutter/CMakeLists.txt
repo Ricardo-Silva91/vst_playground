@@ -24,6 +24,11 @@ target_sources(lizard_stutter PRIVATE
     Source/PluginEditor.cpp
 )
 
+target_include_directories(lizard_stutter
+    PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/../shared
+)
+
 target_compile_definitions(lizard_stutter PUBLIC
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0

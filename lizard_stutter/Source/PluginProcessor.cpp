@@ -1,5 +1,6 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
+#include "SharedProcessorUtils.h"
 
 using APVTS = juce::AudioProcessorValueTreeState;
 
@@ -13,6 +14,57 @@ namespace pid
     static constexpr auto duty     = "duty";
     static constexpr auto smooth   = "smooth";
     static constexpr auto mix      = "mix";
+}
+
+// Factory presets. Most are deliberately off the beaten track: tiny cycles turn
+// the buffer effects into granular, pitched and tremolo textures, and partial
+// Mix layers the mangled copy under the dry signal. Times quoted at 120 BPM.
+const std::array<LizardStutterAudioProcessor::Preset, LizardStutterAudioProcessor::NUM_PRESETS>
+LizardStutterAudioProcessor::presets =
+{{
+    //  name                   pat len div  speed  curve  duty   smooth mix
+    {  "Init",                  0,  2,  2,  0.50f, 1.00f, 0.50f,  3.0f, 1.00f },
+    //  ── Stutter: loops so short they become tones and clouds ─────────────
+    {  "Machine Gun Downbeat",  1,  4,  3,  0.50f, 1.00f, 0.50f,  0.5f, 1.00f },  // first 1/32 of the bar, 64 times
+    {  "Buzz Saw",              1,  2,  4,  0.50f, 1.00f, 0.50f,  0.0f, 1.00f },  // 31 ms loop: a hard 32 Hz drone
+    {  "Grain Cloud",           1,  1,  4,  0.50f, 1.00f, 0.50f, 20.0f, 0.60f },  // triangle-windowed grains under the dry
+    //  ── Half Speed: delay sawtooths that detune and drop octaves ─────────
+    {  "Detune Shimmer",        2,  0,  2,  0.95f, 1.00f, 0.50f,  4.0f, 0.50f },  // -0.9 st grains every 1/16, chorus-like
+    {  "Sub Ghost",             2,  1,  2,  0.50f, 1.00f, 0.50f,  6.0f, 0.45f },  // octave-down shadow on every 1/8
+    {  "Basement",              2,  0,  2,  0.25f, 1.00f, 0.50f,  8.0f, 1.00f },  // -24 st, each 1/16 stretched from its first 31 ms
+    //  ── Tape Stop: from dive bombs to slow power-downs ───────────────────
+    {  "Laser Zaps",            3,  0,  2,  0.50f, 3.00f, 0.50f,  2.0f, 1.00f },  // every 1/16 brakes hard and early
+    {  "Rubber Band",           3,  1,  2,  0.50f, 0.30f, 0.50f,  3.0f, 0.70f },  // holds speed, then whips down at each 1/8
+    {  "Power Down",            3,  4,  2,  0.50f, 2.20f, 0.50f, 10.0f, 1.00f },  // the whole bar sags to a halt
+    //  ── Reverse: backwards layers and scrubbing ──────────────────────────
+    {  "Backmask Halo",         4,  4,  2,  0.50f, 1.00f, 0.50f, 20.0f, 0.40f },  // the previous bar, backwards, under the dry
+    {  "Tape Scrub",            4,  0,  2,  0.50f, 1.00f, 0.50f,  6.0f, 1.00f },  // 1/16 back-and-forth chatter
+    {  "Inside Out",            4,  3,  2,  0.50f, 1.00f, 0.50f, 12.0f, 1.00f },  // half bars, played backwards
+    //  ── Gate: from stipple to tremolo ────────────────────────────────────
+    {  "Morse Code",            5,  2,  4,  0.50f, 1.00f, 0.12f,  0.3f, 1.00f },  // 4 ms blips on a 1/64 grid
+    {  "Helicopter",            5,  2,  3,  0.50f, 1.00f, 0.50f, 15.0f, 1.00f },  // fully rounded 1/32 chop, a 16 Hz flutter
+    {  "Pulse Accent",          5,  2,  1,  0.50f, 1.00f, 0.08f,  2.0f, 0.55f },  // dry ducked, with a punch on every 1/8
+}};
+
+void LizardStutterAudioProcessor::setCurrentProgram (int index)
+{
+    if (index < 0 || index >= NUM_PRESETS) return;
+    currentPreset = index;
+    const auto& p = presets[(size_t) index];
+    SharedProcessorUtils::applyParam (apvts, pid::pattern,  (float) p.pattern);
+    SharedProcessorUtils::applyParam (apvts, pid::length,   (float) p.length);
+    SharedProcessorUtils::applyParam (apvts, pid::division, (float) p.division);
+    SharedProcessorUtils::applyParam (apvts, pid::speed,    p.speed);
+    SharedProcessorUtils::applyParam (apvts, pid::curve,    p.curve);
+    SharedProcessorUtils::applyParam (apvts, pid::duty,     p.duty);
+    SharedProcessorUtils::applyParam (apvts, pid::smooth,   p.smoothMs);
+    SharedProcessorUtils::applyParam (apvts, pid::mix,      p.mix);
+}
+
+const juce::String LizardStutterAudioProcessor::getProgramName (int index)
+{
+    if (index < 0 || index >= NUM_PRESETS) return {};
+    return presets[(size_t) index].name;
 }
 
 APVTS::ParameterLayout LizardStutterAudioProcessor::createLayout()
@@ -120,15 +172,12 @@ juce::AudioProcessorEditor* LizardStutterAudioProcessor::createEditor()
 
 void LizardStutterAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
-    if (auto xml = apvts.copyState().createXml())
-        copyXmlToBinary (*xml, destData);
+    SharedProcessorUtils::saveState (*this, apvts, destData, currentPreset);
 }
 
 void LizardStutterAudioProcessor::setStateInformation (const void* data, int sizeInBytes)
 {
-    if (auto xml = getXmlFromBinary (data, sizeInBytes))
-        if (xml->hasTagName (apvts.state.getType()))
-            apvts.replaceState (juce::ValueTree::fromXml (*xml));
+    SharedProcessorUtils::loadState (*this, apvts, data, sizeInBytes, &currentPreset);
 }
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
